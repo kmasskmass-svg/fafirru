@@ -57,6 +57,7 @@ function itemHTML(it){
     <div class="acts">
       <button class="p" data-card="${it.id}">🖼 بطاقة</button>
       <button class="p" data-video="${it.id}">🎬 مقطع</button>
+      ${ayahRefs(it) ? `<button data-listen="${it.id}">🔊 استمع</button>` : ''}
       <button class="add ${BASKET.includes(it.id)?'on':''}" data-add="${it.id}">➕ للمقطع</button>
       <button data-copy="${it.id}">⧉ نسخ</button>
       <button class="fav ${isFav(it.id)?'on':''}" data-fav="${it.id}">${isFav(it.id)?'♥ محفوظة':'♡ احفظ'}</button>
@@ -151,6 +152,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.video) { const it = byId(t.dataset.video); const q = BASKET.length ? [...new Set([...BASKET, it.id])].map(byId).filter(Boolean) : [it]; openStudio(it, 'video', q); }
   else if (t.dataset.fav) toggleFav(t.dataset.fav, t);
   else if (t.dataset.add) addToBasket(t.dataset.add);
+  else if (t.dataset.listen) listenAyah(byId(t.dataset.listen), t);
   else if (t.dataset.copy) { const it = byId(t.dataset.copy); copy(itemText(it) + '\n' + srcLine(it) + '\n— من كتاب «ففروا إلى الله»'); }
   else if (t.dataset.filter) { curFilter = t.dataset.filter; route(); }
   else if (t.dataset.lock) toast('هذا المقام قريبًا بإذن الله');
@@ -159,7 +161,7 @@ function copy(s){ (navigator.clipboard ? navigator.clipboard.writeText(s) : Prom
 
 /* ================= STUDIO ================= */
 const cv = $('#cv'), ctx = cv.getContext('2d');
-const ST = { it: null, queue: [], mode: 'card', size: 'sq', tpl: 'maqam', bg: 'stars', voice: null, voiceDur: 0, water: false, useVoice: false, echo: 'none', split: true, anim: 0, busy: false, preview: null };
+const ST = { it: null, queue: [], mode: 'card', size: 'sq', tpl: 'maqam', bg: 'stars', voice: null, voiceDur: 0, water: false, useVoice: false, echo: 'none', split: true, useQari: false, qLoading: false, anim: 0, busy: false, preview: null };
 const FONTS_READY = Promise.all([
   document.fonts.load('700 40px Amiri'), document.fonts.load('400 40px Amiri'),
   document.fonts.load('700 40px Ruqaa'), document.fonts.load('700 40px Marhey'), document.fonts.load('600 40px Marhey')
@@ -197,19 +199,24 @@ function panel(){
       chips('مرسومة', 'bg', [['stars','نجوم الليل'],['river','نهر يجري'],['dawn','فجر يطلع'],['clouds','سماء وغيوم']]) +
       (clipOpts.length ? chips('مصوّرة', 'bg', clipOpts) : '') +
       `<div class="row"><label>من جهازك</label><button class="ch ${ST.bg==='file'?'on':''}" id="pickBg">📁 اختر مقطعًا أو صورة</button><input type="file" id="bgFile" accept="video/*,image/*" hidden></div>` +
+      (ST.queue.some(it => ayahRefs(it)) ? `<div class="row"><label>الآيات</label><button class="ch ${ST.useQari?'on':''}" id="tQari">📖 بصوت قارئ</button>
+        <select id="qSel" class="qsel">${QARIS.map(q => `<option value="${q[0]}" ${q[0]===QARI?'selected':''}>${q[2]}</option>`).join('')}</select>
+        ${ST.qLoading ? '<span class="note">… تُحمَّل التلاوة</span>' : ''}</div>
+        ${ST.useQari && ST.queue.some(it => recitOf(it) && recitOf(it).partial) ? '<div class="note">⚠ بعض الآيات في الكتاب جزءٌ من آية أطول، فيتلوها القارئ كاملة؛ عاينها قبل الاعتماد.</div>' : ''}` : '') +
       `<div class="row"><label>الصوت</label>
         <button class="ch ${ST.useVoice?'on':''}" id="tVoice">🎙 صوتي</button>
         <button class="ch ${ST.water?'on':''}" id="tWater">💧 خرير ماء</button>
         <button class="ch ${!ST.useVoice&&!ST.water?'on':''}" id="tNone">بلا صوت</button></div>
       <div id="recBox" style="display:${ST.useVoice?'block':'none'}">
         <div class="qh">اضغط على أي مقطع لتقرأه وتسجّله وحده</div>
-        <div class="tiles">${q.map((it, i) => { const v = VOICES[it.id]; return `<button class="tile ${v?'done':''}" data-recfor="${i}"><b>المقطع ${AR(i+1)}</b><small>${v ? '✓ مسجّل · ' + AR(v.dur.toFixed(0)) + ' ث' : '🎙 لم يُسجّل'}</small></button>`; }).join('')}</div>
+        <div class="tiles">${q.map((it, i) => { const v = VOICES[it.id], r = recitOf(it); return `<button class="tile ${r?'qari':v?'done':''}" data-recfor="${i}"><b>المقطع ${AR(i+1)}</b><small>${r ? '📖 بصوت القارئ' : v ? '✓ مسجّل · ' + AR(v.dur.toFixed(0)) + ' ث' : '🎙 لم يُسجّل'}</small></button>`; }).join('')}</div>
         ${chips('الصدى', 'echo', [['none','بلا صدى'],['room','خفيف'],['hall','متوسط'],['mosque','واسع كالمسجد']])}
       </div>
       ${tot > 30 ? `<div class="row"><label>الحالة</label><button class="ch ${ST.split?'on':''}" id="tSplit">✂ قسّمه أجزاءً كلٌّ منها ٣٠ ثانية (${Math.ceil(tot / 29.5) === 2 ? 'جزآن' : AR(Math.ceil(tot / 29.5)) + ' أجزاء'})</button></div>` : ''}
       <div class="two"><button class="big g" id="pvVid">${ST.preview ? '■ أوقف المعاينة' : '▶ معاينة قبل الاعتماد'}</button><button class="big" id="mkVid">اعتمد واصنع المقطع</button></div>
       <div class="prog" id="prog" style="display:none"><div></div></div>
       <div class="note" id="vnote">المعاينة تعرض المقطع بصوته وصداه دون حفظ. فإذا رضيته فاضغط «اعتمد»؛ يُصنع في جهازك في مثل مدته، فابقَ في الصفحة حتى يكتمل.</div>`;
+    if ($('#tQari')) { $('#tQari').onclick = () => { ST.useQari = !ST.useQari; stopPreview(); if (ST.useQari) prepareQari(); else { panel(); draw(); } }; $('#qSel').onchange = e => { QARI = e.target.value; try { localStorage.setItem('fafirru-qari', QARI); } catch(x) {} stopPreview(); if (ST.useQari) prepareQari(); }; }
     $('#tVoice').onclick = () => { ST.useVoice = !ST.useVoice; stopPreview(); panel(); };
     $('#tWater').onclick = () => { ST.water = !ST.water; stopPreview(); panel(); };
     $('#tNone').onclick = () => { ST.useVoice = false; ST.water = false; stopPreview(); panel(); };
@@ -418,8 +425,8 @@ function sceneText(it){ return it.text; }
 function wordsOf(it){ return (it.text + ' ' + (it.head || '')).split(/\s+/).length; }
 function itemDur(it){ return Math.max(7, Math.min(32, 3.5 + wordsOf(it) * 0.5)); }
 const VOICES = {};
-const hasVoice = () => ST.useVoice && ST.queue.some(it => VOICES[it.id]);
-function sceneLens(){ const q = ST.queue; return q.map((it, i) => (ST.useVoice && VOICES[it.id]) ? VOICES[it.id].dur + (i === q.length - 1 ? 2.6 : 1.6) : itemDur(it)); }
+const hasVoice = () => ST.queue.some(it => recitOf(it) || (ST.useVoice && VOICES[it.id]));
+function sceneLens(){ const q = ST.queue; return q.map((it, i) => { const r = recitOf(it); const v = r || (ST.useVoice && VOICES[it.id]); return v ? v.dur + (i === q.length - 1 ? 2.6 : 1.6) : itemDur(it); }); }
 function totalDur(){ return sceneLens().reduce((s, x) => s + x, 0); }
 function buildPlan(){
   ctx.direction = 'rtl';
@@ -466,6 +473,7 @@ function drawVideoFrame(t, plan){
   const a2 = Math.max(0, Math.min(1, (lt - revealEnd) / .6)) * fout;
   ctx.globalAlpha = a2; ctx.font = '400 22px Amiri'; ctx.fillStyle = '#F0CF86';
   const src = srcLine(it); ctx.fillText(it.type === 'آية' ? src : src.split(/[،.]/)[0], W/2, H*.82);
+  if (recitOf(it)) { ctx.globalAlpha = A * .9; ctx.font = '400 19px Amiri'; ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillText('بصوت الشيخ ' + qariName(QARI), W/2, H*.855); }
   ctx.globalAlpha = Math.min(1, t / .8); ctx.font = '700 36px Ruqaa'; ctx.fillStyle = '#fff'; ctx.fillText('ففروا إلى الله', W/2, H*.9);
   ctx.font = '400 17px Amiri'; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillText('من كتاب «ففروا إلى الله» — كليب بن أحمد الزهراني', W/2, H*.93);
   ctx.globalAlpha = 1;
@@ -504,7 +512,9 @@ async function buildAudio(ac, dest, at, plan){
   if (hasVoice()) {
     const bus = echoBus(ac, dest);
     for (const sc of plan.scenes) {
-      const v = VOICES[sc.it.id]; if (!v) continue;
+      const r = recitOf(sc.it);
+      if (r) { const s = ac.createBufferSource(); s.buffer = r.buf; const g = ac.createGain(); g.gain.value = 1; s.connect(g); g.connect(dest); s.start(ac.currentTime + (at || 0) + sc.start + .45); nodes.srcs.push(s); continue; }
+      const v = ST.useVoice && VOICES[sc.it.id]; if (!v) continue;
       const s = ac.createBufferSource(); s.buffer = await voiceBuf(ac, v); s.connect(bus);
       s.start(ac.currentTime + (at || 0) + sc.start + .45); nodes.srcs.push(s);
     }
@@ -520,11 +530,12 @@ async function playOne(id){
 }
 async function startPreview(){
   if (ST.useVoice && !hasVoice()) { toast('سجّل مقطعًا واحدًا على الأقل، أو ألغِ خيار «صوتي»'); return; }
+  if (ST.qLoading) { toast('انتظر حتى تُحمَّل التلاوة'); return; }
   stopPreview(); cancelAnimationFrame(ST.anim);
   $('#outVideo').style.display = 'none'; cv.style.display = ''; ST.parts = null;
   const plan = buildPlan();
   let ac = null;
-  if (ST.useVoice || ST.water) { ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume(); await buildAudio(ac, ac.destination, 0, plan); }
+  if (hasVoice() || ST.water) { ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume(); await buildAudio(ac, ac.destination, 0, plan); }
   if (MEDIA.el && MEDIA.kind === 'video' && (ST.bg.startsWith('clip:') || ST.bg === 'file')) { try { MEDIA.el.currentTime = 0; MEDIA.el.play(); } catch(e) {} }
   const t0 = performance.now(); ST.preview = { ac };
   $('#pvVid').textContent = '■ أوقف المعاينة';
@@ -545,6 +556,68 @@ function exportImg(share){
   }, 'image/png');
 }
 function download(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); toast('حُفظ الملف'); }
+
+/* ---------- Qur'an reciters (ayah-by-ayah from cdn.islamic.network) ---------- */
+const QARIS = [
+ ['ar.alafasy',128,'مشاري العفاسي'],['ar.husary',128,'محمود خليل الحصري'],['ar.minshawi',128,'محمد صديق المنشاوي'],
+ ['ar.abdulbasitmurattal',64,'عبد الباسط عبد الصمد'],['ar.mahermuaiqly',128,'ماهر المعيقلي'],['ar.abdurrahmaansudais',64,'عبد الرحمن السديس'],
+ ['ar.saoodshuraym',64,'سعود الشريم'],['ar.hudhaify',128,'علي الحذيفي'],['ar.muhammadayyoub',128,'محمد أيوب'],
+ ['ar.shaatree',128,'أبو بكر الشاطري'],['ar.ahmedajamy',128,'أحمد العجمي'],['ar.hanirifai',64,'هاني الرفاعي'],
+ ['ar.muhammadjibreel',128,'محمد جبريل'],['ar.abdullahbasfar',64,'عبد الله بصفر']];
+const AYC = [7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
+const SURAS = 'الفاتحة البقرة آل_عمران النساء المائدة الأنعام الأعراف الأنفال التوبة يونس هود يوسف الرعد إبراهيم الحجر النحل الإسراء الكهف مريم طه الأنبياء الحج المؤمنون النور الفرقان الشعراء النمل القصص العنكبوت الروم لقمان السجدة الأحزاب سبأ فاطر يس الصافات ص الزمر غافر فصلت الشورى الزخرف الدخان الجاثية الأحقاف محمد الفتح الحجرات ق الذاريات الطور النجم القمر الرحمن الواقعة الحديد المجادلة الحشر الممتحنة الصف الجمعة المنافقون التغابن الطلاق التحريم الملك القلم الحاقة المعارج نوح الجن المزمل المدثر القيامة الإنسان المرسلات النبأ النازعات عبس التكوير الانفطار المطففين الانشقاق البروج الطارق الأعلى الغاشية الفجر البلد الشمس الليل الضحى الشرح التين العلق القدر البينة الزلزلة العاديات القارعة التكاثر العصر الهمزة الفيل قريش الماعون الكوثر الكافرون النصر المسد الإخلاص الفلق الناس'.split(' ').map(s => s.replace('_', ' '));
+const toInt = s => parseInt(String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10);
+function ayahRefs(it){
+  if (it.type !== 'آية' || !it.src) return null;
+  const m = it.src.match(/^(.+?):\s*([٠-٩0-9]+)(?:\s*[–\-]\s*([٠-٩0-9]+))?/); if (!m) return null;
+  const si = SURAS.indexOf(m[1].trim()); if (si < 0) return null;
+  const a1 = toInt(m[2]), a2 = m[3] ? toInt(m[3]) : a1; if (!(a1 >= 1 && a2 >= a1 && a2 <= AYC[si])) return null;
+  let base = 0; for (let i = 0; i < si; i++) base += AYC[i];
+  const out = []; for (let k = a1; k <= a2 && out.length < 8; k++) out.push(base + k); return out;
+}
+let QARI = 'ar.alafasy'; try { QARI = localStorage.getItem('fafirru-qari') || QARI; } catch(e) {}
+const qariName = id => (QARIS.find(q => q[0] === id) || QARIS[0])[2];
+const RECIT = {};   // key qari|itemId -> {buf, dur, partial}
+const _ayBuf = {};
+let _qac = null; const qac = () => _qac || (_qac = new (window.AudioContext || window.webkitAudioContext)());
+async function fetchAyah(n){
+  const q = QARIS.find(x => x[0] === QARI) || QARIS[0]; const key = q[0] + ':' + n;
+  if (_ayBuf[key]) return _ayBuf[key];
+  const r = await fetch(`https://cdn.islamic.network/quran/audio/${q[1]}/${q[0]}/${n}.mp3`, { mode: 'cors' });
+  if (!r.ok) throw new Error('http ' + r.status);
+  return _ayBuf[key] = await qac().decodeAudioData(await r.arrayBuffer());
+}
+async function recitationFor(it){
+  const key = QARI + '|' + it.id; if (RECIT[key]) return RECIT[key];
+  const refs = ayahRefs(it); if (!refs) return null;
+  const bufs = []; for (const n of refs) bufs.push(await fetchAyah(n));
+  const ac = qac(), gap = Math.round(ac.sampleRate * .35), sr = bufs[0].sampleRate, ch = Math.max(...bufs.map(b => b.numberOfChannels));
+  const len = bufs.reduce((s, b) => s + b.length, 0) + gap * (bufs.length - 1);
+  const out = ac.createBuffer(ch, len, sr); let off = 0;
+  bufs.forEach(b => { for (let c = 0; c < ch; c++) out.getChannelData(c).set(b.getChannelData(Math.min(c, b.numberOfChannels - 1)), off); off += b.length + gap; });
+  const words = it.text.split(/\s+/).length;
+  return RECIT[key] = { buf: out, dur: out.duration, partial: out.duration > words * 1.5 + 4 };
+}
+const recitOf = it => ST.useQari && it.type === 'آية' ? RECIT[QARI + '|' + it.id] : null;
+async function prepareQari(){
+  const ay = ST.queue.filter(it => ayahRefs(it)); if (!ay.length) return;
+  ST.qLoading = true; panel();
+  let fail = 0; for (const it of ay) { try { await recitationFor(it); } catch(e) { fail++; } }
+  ST.qLoading = false; if (fail) toast('تعذّر تحميل التلاوة لـ ' + AR(fail) + ' آية؛ تأكّد من الاتصال');
+  panel(); draw();
+}
+let _listen = null;
+async function listenAyah(it, btn){
+  if (_listen) { try { _listen.stop(); } catch(e) {} _listen = null; if (btn && btn.dataset.playing) { delete btn.dataset.playing; btn.textContent = '🔊 استمع'; return; } }
+  btn && (btn.textContent = '… يُحمَّل');
+  try {
+    const r = await recitationFor(it); const ac = qac(); await ac.resume();
+    const s = ac.createBufferSource(); s.buffer = r.buf; s.connect(ac.destination); s.start(); _listen = s;
+    if (btn) { btn.dataset.playing = 1; btn.textContent = '■ إيقاف'; }
+    s.onended = () => { if (btn) { delete btn.dataset.playing; btn.textContent = '🔊 استمع'; } if (_listen === s) _listen = null; };
+    toast('بصوت الشيخ ' + qariName(QARI));
+  } catch(e) { toast('تعذّر تحميل التلاوة؛ تأكّد من الاتصال'); if (btn) btn.textContent = '🔊 استمع'; }
+}
 
 /* ---------- voice recording: one recording per item ---------- */
 let recMR = null, recStream = null, recT0 = 0, recTimer = 0, recIdx = 0;
@@ -616,6 +689,7 @@ async function makeVideo(){
   if (ST.busy) return;
   if (!window.MediaRecorder || !cv.captureStream) { toast('متصفحك لا يدعم صنع المقاطع، جرّب كروم أو سفاري الحديث'); return; }
   if (ST.useVoice && !hasVoice()) { toast('سجّل مقطعًا واحدًا على الأقل، أو ألغِ خيار «صوتي»'); return; }
+  if (ST.qLoading) { toast('انتظر حتى تُحمَّل التلاوة'); return; }
   ST.busy = true; ST.parts = null; cancelAnimationFrame(ST.anim);
   $('#outVideo').style.display = 'none'; cv.style.display = ''; $('#parts').innerHTML = '';
   const btn = $('#mkVid'); btn.disabled = true; btn.textContent = 'يُصنع المقطع…'; $('#pvVid').disabled = true;
@@ -626,7 +700,7 @@ async function makeVideo(){
   drawVideoFrame(0, plan);
   const vStream = cv.captureStream(30);
   let ac = null, tracks = [...vStream.getVideoTracks()], nodes = null;
-  if (ST.useVoice || ST.water) {
+  if (hasVoice() || ST.water) {
     ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
     const dest = ac.createMediaStreamDestination();
     nodes = await buildAudio(ac, dest, 0, plan);
