@@ -202,6 +202,7 @@ function panel(){
       (ST.queue.some(it => ayahRefs(it)) ? `<div class="row"><label>الآيات</label><button class="ch ${ST.useQari?'on':''}" id="tQari">📖 بصوت قارئ</button>
         <select id="qSel" class="qsel">${QARIS.map(q => `<option value="${q[0]}" ${q[0]===QARI?'selected':''}>${q[2]}</option>`).join('')}</select>
         ${ST.qLoading ? '<span class="note">… تُحمَّل التلاوة</span>' : ''}</div>
+        <div class="row"><label></label>${savedQaris().includes(QARI) ? '<span class="note">✓ تلاوات الكتاب بهذا الصوت محفوظة على جهازك</span>' : `<button class="ch" id="qDl">${_dl ? '⬇ ' + AR(_dl.done) + ' / ' + AR(_dl.total) : '⬇ احفظ آيات الكتاب كلها بهذا الصوت (للعمل دون إنترنت)'}</button>`}</div>
         ${ST.useQari && ST.queue.some(it => recitOf(it) && recitOf(it).partial) ? '<div class="note">⚠ بعض الآيات في الكتاب جزءٌ من آية أطول، فيتلوها القارئ كاملة؛ عاينها قبل الاعتماد.</div>' : ''}` : '') +
       `<div class="row"><label>الصوت</label>
         <button class="ch ${ST.useVoice?'on':''}" id="tVoice">🎙 صوتي</button>
@@ -216,6 +217,7 @@ function panel(){
       <div class="two"><button class="big g" id="pvVid">${ST.preview ? '■ أوقف المعاينة' : '▶ معاينة قبل الاعتماد'}</button><button class="big" id="mkVid">اعتمد واصنع المقطع</button></div>
       <div class="prog" id="prog" style="display:none"><div></div></div>
       <div class="note" id="vnote">المعاينة تعرض المقطع بصوته وصداه دون حفظ. فإذا رضيته فاضغط «اعتمد»؛ يُصنع في جهازك في مثل مدته، فابقَ في الصفحة حتى يكتمل.</div>`;
+    if ($('#qDl')) $('#qDl').onclick = saveAllAyat;
     if ($('#tQari')) { $('#tQari').onclick = () => { ST.useQari = !ST.useQari; stopPreview(); if (ST.useQari) prepareQari(); else { panel(); draw(); } }; $('#qSel').onchange = e => { QARI = e.target.value; try { localStorage.setItem('fafirru-qari', QARI); } catch(x) {} stopPreview(); if (ST.useQari) prepareQari(); }; }
     $('#tVoice').onclick = () => { ST.useVoice = !ST.useVoice; stopPreview(); panel(); };
     $('#tWater').onclick = () => { ST.water = !ST.water; stopPreview(); panel(); };
@@ -557,13 +559,13 @@ function exportImg(share){
 }
 function download(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); toast('حُفظ الملف'); }
 
-/* ---------- Qur'an reciters (ayah-by-ayah from cdn.islamic.network) ---------- */
+/* ---------- Qur'an reciters (ayah-by-ayah from everyayah.com) ---------- */
 const QARIS = [
- ['ar.alafasy',128,'مشاري العفاسي'],['ar.husary',128,'محمود خليل الحصري'],['ar.minshawi',128,'محمد صديق المنشاوي'],
- ['ar.abdulbasitmurattal',64,'عبد الباسط عبد الصمد'],['ar.mahermuaiqly',128,'ماهر المعيقلي'],['ar.abdurrahmaansudais',64,'عبد الرحمن السديس'],
- ['ar.saoodshuraym',64,'سعود الشريم'],['ar.hudhaify',128,'علي الحذيفي'],['ar.muhammadayyoub',128,'محمد أيوب'],
- ['ar.shaatree',128,'أبو بكر الشاطري'],['ar.ahmedajamy',128,'أحمد العجمي'],['ar.hanirifai',64,'هاني الرفاعي'],
- ['ar.muhammadjibreel',128,'محمد جبريل'],['ar.abdullahbasfar',64,'عبد الله بصفر']];
+ ['ar.alafasy','Alafasy_128kbps','مشاري العفاسي'],['ar.husary','Husary_128kbps','محمود خليل الحصري'],['ar.minshawi','Minshawy_Murattal_128kbps','محمد صديق المنشاوي'],
+ ['ar.abdulbasitmurattal','Abdul_Basit_Murattal_192kbps','عبد الباسط عبد الصمد'],['ar.mahermuaiqly','MaherAlMuaiqly128kbps','ماهر المعيقلي'],['ar.abdurrahmaansudais','Abdurrahmaan_As-Sudais_192kbps','عبد الرحمن السديس'],
+ ['ar.saoodshuraym','Saood_ash-Shuraym_128kbps','سعود الشريم'],['ar.hudhaify','Hudhaify_128kbps','علي الحذيفي'],['ar.muhammadayyoub','Muhammad_Ayyoub_128kbps','محمد أيوب'],
+ ['ar.shaatree','Abu_Bakr_Ash-Shaatree_128kbps','أبو بكر الشاطري'],['ar.ahmedajamy','Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net','أحمد العجمي'],['ar.hanirifai','Hani_Rifai_192kbps','هاني الرفاعي'],
+ ['ar.muhammadjibreel','Muhammad_Jibreel_128kbps','محمد جبريل'],['ar.abdullahbasfar','Abdullah_Basfar_192kbps','عبد الله بصفر']];
 const AYC = [7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
 const SURAS = 'الفاتحة البقرة آل_عمران النساء المائدة الأنعام الأعراف الأنفال التوبة يونس هود يوسف الرعد إبراهيم الحجر النحل الإسراء الكهف مريم طه الأنبياء الحج المؤمنون النور الفرقان الشعراء النمل القصص العنكبوت الروم لقمان السجدة الأحزاب سبأ فاطر يس الصافات ص الزمر غافر فصلت الشورى الزخرف الدخان الجاثية الأحقاف محمد الفتح الحجرات ق الذاريات الطور النجم القمر الرحمن الواقعة الحديد المجادلة الحشر الممتحنة الصف الجمعة المنافقون التغابن الطلاق التحريم الملك القلم الحاقة المعارج نوح الجن المزمل المدثر القيامة الإنسان المرسلات النبأ النازعات عبس التكوير الانفطار المطففين الانشقاق البروج الطارق الأعلى الغاشية الفجر البلد الشمس الليل الضحى الشرح التين العلق القدر البينة الزلزلة العاديات القارعة التكاثر العصر الهمزة الفيل قريش الماعون الكوثر الكافرون النصر المسد الإخلاص الفلق الناس'.split(' ').map(s => s.replace('_', ' '));
 const toInt = s => parseInt(String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10);
@@ -580,12 +582,46 @@ const qariName = id => (QARIS.find(q => q[0] === id) || QARIS[0])[2];
 const RECIT = {};   // key qari|itemId -> {buf, dur, partial}
 const _ayBuf = {};
 let _qac = null; const qac = () => _qac || (_qac = new (window.AudioContext || window.webkitAudioContext)());
+const QCACHE = 'fafirru-quran';
+function ayahUrl(folder, n){
+  let si = 0; while (n > AYC[si]) { n -= AYC[si]; si++; }
+  const p = x => String(x).padStart(3, '0');
+  return `https://everyayah.com/data/${folder}/${p(si + 1)}${p(n)}.mp3`;
+}
+async function ayahBytes(folder, n){
+  const url = ayahUrl(folder, n);
+  let c = null; try { c = await caches.open(QCACHE); const hit = await c.match(url); if (hit) return await hit.arrayBuffer(); } catch(e) {}
+  const r = await fetch(url, { mode: 'cors' });
+  if (!r.ok) throw new Error('http ' + r.status);
+  if (c) { try { await c.put(url, r.clone()); } catch(e) {} }
+  return await r.arrayBuffer();
+}
 async function fetchAyah(n){
   const q = QARIS.find(x => x[0] === QARI) || QARIS[0]; const key = q[0] + ':' + n;
   if (_ayBuf[key]) return _ayBuf[key];
-  const r = await fetch(`https://cdn.islamic.network/quran/audio/${q[1]}/${q[0]}/${n}.mp3`, { mode: 'cors' });
-  if (!r.ok) throw new Error('http ' + r.status);
-  return _ayBuf[key] = await qac().decodeAudioData(await r.arrayBuffer());
+  return _ayBuf[key] = await qac().decodeAudioData(await ayahBytes(q[1], n));
+}
+function bookAyat(){
+  const set = new Set(); const all = [];
+  (window.BOOK.maqamat || []).forEach(m => m.babs.forEach(b => b.waqfat.forEach(w => all.push(...w.items))));
+  all.push(...((window.BOOK.intro && window.BOOK.intro.items) || []));
+  all.forEach(it => (ayahRefs(it) || []).forEach(n => set.add(n)));
+  return [...set].sort((a, b) => a - b);
+}
+const SAVED_KEY = 'fafirru-qari-saved';
+const savedQaris = () => { try { return JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'); } catch(e) { return []; } };
+let _dl = null;
+async function saveAllAyat(){
+  if (_dl) return;
+  const q = QARIS.find(x => x[0] === QARI) || QARIS[0]; const list = bookAyat();
+  _dl = { done: 0, total: list.length, bytes: 0 }; panel();
+  let fail = 0, i = 0;
+  const worker = async () => { while (i < list.length) { const n = list[i++]; try { const b = await ayahBytes(q[1], n); _dl.bytes += b.byteLength; } catch(e) { fail++; } _dl.done++; const el = $('#qDl'); if (el) el.textContent = `⬇ ${AR(_dl.done)} / ${AR(_dl.total)}`; } };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  const mb = (_dl.bytes / 1048576).toFixed(1); _dl = null;
+  if (!fail) { const sv = savedQaris(); if (!sv.includes(q[0])) sv.push(q[0]); try { localStorage.setItem(SAVED_KEY, JSON.stringify(sv)); } catch(e) {} toast(`حُفظت آيات الكتاب كلها بصوت ${q[2]} (${mb} م.ب)، وتعمل الآن دون إنترنت`); }
+  else toast('حُفظ بعضها، وتعذّر ' + AR(fail) + ' آية؛ أعد المحاولة');
+  panel();
 }
 async function recitationFor(it){
   const key = QARI + '|' + it.id; if (RECIT[key]) return RECIT[key];
