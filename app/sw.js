@@ -1,4 +1,4 @@
-const C='fafirru-app-v2';
+const C='fafirru-app-v3';
 const FILES=['./','index.html','app.js','data.js','manifest.webmanifest','icon-192.png','icon-512.png','bg/clips.json',
 'fonts/amiri-arabic-400-normal.woff2','fonts/amiri-arabic-700-normal.woff2','fonts/amiri-latin-400-normal.woff2','fonts/amiri-latin-700-normal.woff2',
 'fonts/aref-ruqaa-arabic-700-normal.woff2','fonts/aref-ruqaa-latin-700-normal.woff2','fonts/marhey-arabic-600-normal.woff2','fonts/marhey-arabic-700-normal.woff2','fonts/marhey-latin-600-normal.woff2','fonts/marhey-latin-700-normal.woff2'];

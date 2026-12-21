@@ -57,6 +57,7 @@ function itemHTML(it){
     <div class="acts">
       <button class="p" data-card="${it.id}">🖼 بطاقة</button>
       <button class="p" data-video="${it.id}">🎬 مقطع</button>
+      <button class="add ${BASKET.includes(it.id)?'on':''}" data-add="${it.id}">➕ للمقطع</button>
       <button data-copy="${it.id}">⧉ نسخ</button>
       <button class="fav ${isFav(it.id)?'on':''}" data-fav="${it.id}">${isFav(it.id)?'♥ محفوظة':'♡ احفظ'}</button>
     </div></div>`;
@@ -147,8 +148,9 @@ window.addEventListener('hashchange', () => { if ($('#studio').classList.contain
 document.addEventListener('click', e => {
   const t = e.target.closest('button,a'); if (!t) return;
   if (t.dataset.card) openStudio(byId(t.dataset.card), 'card');
-  else if (t.dataset.video) openStudio(byId(t.dataset.video), 'video');
+  else if (t.dataset.video) { const it = byId(t.dataset.video); const q = BASKET.length ? [...new Set([...BASKET, it.id])].map(byId).filter(Boolean) : [it]; openStudio(it, 'video', q); }
   else if (t.dataset.fav) toggleFav(t.dataset.fav, t);
+  else if (t.dataset.add) addToBasket(t.dataset.add);
   else if (t.dataset.copy) { const it = byId(t.dataset.copy); copy(itemText(it) + '\n' + srcLine(it) + '\n— من كتاب «ففروا إلى الله»'); }
   else if (t.dataset.filter) { curFilter = t.dataset.filter; route(); }
   else if (t.dataset.lock) toast('هذا المقام قريبًا بإذن الله');
@@ -157,22 +159,22 @@ function copy(s){ (navigator.clipboard ? navigator.clipboard.writeText(s) : Prom
 
 /* ================= STUDIO ================= */
 const cv = $('#cv'), ctx = cv.getContext('2d');
-const ST = { it: null, mode: 'card', size: 'sq', tpl: 'maqam', bg: 'stars', voice: null, voiceDur: 0, water: false, useVoice: false, anim: 0, busy: false };
+const ST = { it: null, queue: [], mode: 'card', size: 'sq', tpl: 'maqam', bg: 'stars', voice: null, voiceDur: 0, water: false, useVoice: false, echo: 'none', split: true, anim: 0, busy: false, preview: null };
 const FONTS_READY = Promise.all([
   document.fonts.load('700 40px Amiri'), document.fonts.load('400 40px Amiri'),
   document.fonts.load('700 40px Ruqaa'), document.fonts.load('700 40px Marhey'), document.fonts.load('600 40px Marhey')
 ]).catch(() => {});
 
-function openStudio(it, mode){
+function openStudio(it, mode, queue){
   if (!it) return;
-  ST.it = it; ST.mode = mode; $('#studio').classList.add('open'); document.body.style.overflow = 'hidden';
+  ST.it = it; ST.mode = mode; ST.queue = queue && queue.length ? queue.slice() : [it]; ST.parts = null; $('#studio').classList.add('open'); document.body.style.overflow = 'hidden';
   $('#outVideo').style.display = 'none'; cv.style.display = '';
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
   FONTS_READY.then(() => { panel(); draw(); });
 }
-function closeStudio(){ if (ST.busy) return; $('#studio').classList.remove('open'); document.body.style.overflow = ''; cancelAnimationFrame(ST.anim); stopRecVoice(); }
+function closeStudio(){ if (ST.busy) return; stopPreview(); $('#studio').classList.remove('open'); document.body.style.overflow = ''; cancelAnimationFrame(ST.anim); stopRecVoice(); }
 $('#stClose').onclick = closeStudio;
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { if (ST.busy) return; ST.mode = b.dataset.m; document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b)); $('#outVideo').style.display = 'none'; cv.style.display = ''; panel(); draw(); });
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { if (ST.busy) return; stopPreview(); ST.mode = b.dataset.m; document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b)); $('#outVideo').style.display = 'none'; cv.style.display = ''; panel(); draw(); });
 
 function chips(label, key, opts){
   return `<div class="row"><label>${label}</label>${opts.map(([v, t]) => `<button class="ch ${ST[key]===v?'on':''}" data-k="${key}" data-v="${v}">${t}</button>`).join('')}</div>`;
@@ -186,7 +188,13 @@ function panel(){
     $('#shareImg').onclick = () => exportImg(true); $('#saveImg').onclick = () => exportImg(false);
   } else {
     const clipOpts = CLIPS.map(c => ['clip:' + c.id, '🎞 ' + c.name]);
-    p.innerHTML = chips('مرسومة', 'bg', [['stars','نجوم الليل'],['river','نهر يجري'],['dawn','فجر يطلع'],['clouds','سماء وغيوم']]) +
+    const q = ST.queue; const tot = totalDur();
+    p.innerHTML = `<div id="parts"></div>` +
+      `<div class="qbox"><div class="qh">فوائد المقطع (${AR(q.length)}) · المدة نحو ${AR(Math.round(tot))} ث</div>
+        ${q.map((it, i) => `<div class="qi"><span class="qn">${AR(i+1)}</span><span class="qt">${esc(itemText(it)).slice(0, 70)}…</span>
+          ${i > 0 ? `<button data-up="${i}" title="تقديم">▲</button>` : ''}${q.length > 1 ? `<button data-rm="${i}" title="حذف">✕</button>` : ''}</div>`).join('')}
+        <div class="note">لإضافة فائدة أخرى: أغلق هذه النافذة واضغط «➕ للمقطع» على أي فائدة، ثم افتح المقطع من الشريط السفلي.</div></div>` +
+      chips('مرسومة', 'bg', [['stars','نجوم الليل'],['river','نهر يجري'],['dawn','فجر يطلع'],['clouds','سماء وغيوم']]) +
       (clipOpts.length ? chips('مصوّرة', 'bg', clipOpts) : '') +
       `<div class="row"><label>من جهازك</label><button class="ch ${ST.bg==='file'?'on':''}" id="pickBg">📁 اختر مقطعًا أو صورة</button><input type="file" id="bgFile" accept="video/*,image/*" hidden></div>` +
       `<div class="row"><label>الصوت</label>
@@ -194,22 +202,30 @@ function panel(){
         <button class="ch ${ST.water?'on':''}" id="tWater">💧 خرير ماء</button>
         <button class="ch ${!ST.useVoice&&!ST.water?'on':''}" id="tNone">بلا صوت</button></div>
       <div id="recBox" style="display:${ST.useVoice?'block':'none'}">
-        <div class="rec" id="rec"><span class="dot"></span><span id="recT">${ST.voice ? 'تسجيلك جاهز: ' + AR(ST.voiceDur.toFixed(0)) + ' ث' : 'اقرأ الفائدة بصوتك'}</span>
-          <button id="recBtn" style="margin-right:auto;background:#e53935;color:#fff">${ST.voice ? 'أعد التسجيل' : 'ابدأ التسجيل'}</button>
-          ${ST.voice ? '<button id="recPlay" style="background:#fff">▶ استمع</button>' : ''}</div></div>
-      <button class="big" id="mkVid">اصنع المقطع</button>
+        <div class="rec" id="rec"><span class="dot"></span><span id="recT">${ST.voice ? 'تسجيلك جاهز: ' + AR(ST.voiceDur.toFixed(0)) + ' ث' : (q.length > 1 ? 'اقرأ الفوائد كلها بالترتيب' : 'اقرأ الفائدة بصوتك')}</span>
+          <button id="recBtn" style="margin-right:auto;background:#e53935;color:#fff">${ST.voice ? 'أعد التسجيل' : 'ابدأ التسجيل'}</button></div>
+        ${chips('الصدى', 'echo', [['none','بلا صدى'],['room','خفيف'],['hall','متوسط'],['mosque','واسع كالمسجد']])}
+        ${ST.voice ? '<button class="ch" id="recPlay" style="margin:2px 0 6px">🔊 جرّب صوتك بالصدى</button>' : ''}
+      </div>
+      ${tot > 30 ? `<div class="row"><label>الحالة</label><button class="ch ${ST.split?'on':''}" id="tSplit">✂ قسّمه أجزاءً كلٌّ منها ٣٠ ثانية (${Math.ceil(tot / 29.5) === 2 ? 'جزآن' : AR(Math.ceil(tot / 29.5)) + ' أجزاء'})</button></div>` : ''}
+      <div class="two"><button class="big g" id="pvVid">${ST.preview ? '■ أوقف المعاينة' : '▶ معاينة قبل الاعتماد'}</button><button class="big" id="mkVid">اعتمد واصنع المقطع</button></div>
       <div class="prog" id="prog" style="display:none"><div></div></div>
-      <div class="note" id="vnote">يُصنع المقطع في جهازك في مثل مدته، فابقَ في هذه الصفحة حتى يكتمل.</div>`;
-    $('#tVoice').onclick = () => { ST.useVoice = !ST.useVoice; panel(); };
-    $('#tWater').onclick = () => { ST.water = !ST.water; panel(); };
-    $('#tNone').onclick = () => { ST.useVoice = false; ST.water = false; panel(); };
-    if ($('#recBtn')) $('#recBtn').onclick = toggleRecVoice;
-    if ($('#recPlay')) $('#recPlay').onclick = () => new Audio(URL.createObjectURL(ST.voice)).play();
-    $('#mkVid').onclick = makeVideo;
+      <div class="note" id="vnote">المعاينة تعرض المقطع بصوته وصداه دون حفظ. فإذا رضيته فاضغط «اعتمد»؛ يُصنع في جهازك في مثل مدته، فابقَ في الصفحة حتى يكتمل.</div>`;
+    $('#tVoice').onclick = () => { ST.useVoice = !ST.useVoice; stopPreview(); panel(); };
+    $('#tWater').onclick = () => { ST.water = !ST.water; stopPreview(); panel(); };
+    $('#tNone').onclick = () => { ST.useVoice = false; ST.water = false; stopPreview(); panel(); };
+    if ($('#tSplit')) $('#tSplit').onclick = () => { ST.split = !ST.split; panel(); };
+    if ($('#recBtn')) $('#recBtn').onclick = () => { stopPreview(); toggleRecVoice(); };
+    if ($('#recPlay')) $('#recPlay').onclick = playVoiceTest;
+    $('#mkVid').onclick = () => { stopPreview(); makeVideo(); };
+    $('#pvVid').onclick = () => { if (ST.preview) { stopPreview(); panel(); draw(); } else startPreview(); };
     $('#pickBg').onclick = () => $('#bgFile').click();
     $('#bgFile').onchange = e => { const f = e.target.files[0]; if (!f) return; setMediaBg(URL.createObjectURL(f), f.type.startsWith('image') ? 'image' : 'video'); ST.bg = 'file'; panel(); draw(); };
+    p.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { ST.queue.splice(+b.dataset.rm, 1); syncBasket(); stopPreview(); panel(); draw(); });
+    p.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up; [ST.queue[i-1], ST.queue[i]] = [ST.queue[i], ST.queue[i-1]]; syncBasket(); stopPreview(); panel(); draw(); });
+    if (ST.parts) showParts();
   }
-  p.querySelectorAll('.ch[data-k]').forEach(b => b.onclick = () => { ST[b.dataset.k] = b.dataset.v;
+  p.querySelectorAll('.ch[data-k]').forEach(b => b.onclick = () => { ST[b.dataset.k] = b.dataset.v; if (b.dataset.k !== 'echo') stopPreview();
     if (b.dataset.v.startsWith('clip:')) { const c = CLIPS.find(x => 'clip:' + x.id === b.dataset.v); setMediaBg(c.src, 'video'); }
     panel(); draw(); });
 }
@@ -398,58 +414,122 @@ function drawCard(){
   ctx.font = '400 24px Amiri'; ctx.fillStyle = dark ? 'rgba(255,255,255,.75)' : '#7a6a4a'; ctx.fillText('من كتاب «ففروا إلى الله» — كليب بن أحمد الزهراني', W/2, H - (ST.size === 'sq' ? 66 : 145));
 }
 
-/* ---------- video frame ---------- */
-function videoPlan(dur){
-  const it = ST.it; const W = 720, H = 1280;
-  ctx.direction = 'rtl';
-  const head = it.head && it.type !== 'حديث' ? it.head : '';
-  const f = fit(it.text, W - 150, H*.5, 50, 24);
-  return { W, H, head, f };
+/* ---------- video: scenes ---------- */
+const W_V = 720, H_V = 1280;
+function sceneText(it){ return it.text; }
+function wordsOf(it){ return (it.text + ' ' + (it.head || '')).split(/\s+/).length; }
+function itemDur(it){ return Math.max(7, Math.min(32, 3.5 + wordsOf(it) * 0.5)); }
+function totalDur(){
+  if (ST.useVoice && ST.voice) return Math.max(ST.voiceDur + 2.2, 6);
+  return ST.queue.reduce((s, it) => s + itemDur(it), 0);
 }
-function drawVideoFrame(t, dur, plan){
-  const { W, H, head, f } = plan; const it = ST.it, m = it.m;
-  if (cv.width !== W) { cv.width = W; cv.height = H; }
-  ctx.direction = 'rtl'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+function buildPlan(){
+  ctx.direction = 'rtl';
+  const dur = totalDur(); const q = ST.queue;
+  // scene lengths: by text, or proportional to words when there is a voice
+  let lens;
+  if (ST.useVoice && ST.voice) { const w = q.map(wordsOf), sw = w.reduce((a, b) => a + b, 0); lens = w.map(x => dur * x / sw); }
+  else lens = q.map(itemDur);
+  let t = 0;
+  const scenes = q.map((it, i) => {
+    const head = it.head && it.type !== 'حديث' ? it.head : '';
+    const f = fit(sceneText(it), W_V - 150, H_V * (head ? .44 : .5), 50, 24);
+    const sc = { it, head, f, start: t, len: lens[i] }; t += lens[i]; return sc;
+  });
+  return { W: W_V, H: H_V, dur, scenes };
+}
+function drawBg(W, H, t, dur){
   if (ST.bg.startsWith('clip:') || ST.bg === 'file') bgMedia(W, H, t, dur); else if (ST.bg === 'stars') bgNight(W, H, t); else if (ST.bg === 'river') bgRiver(W, H, t); else if (ST.bg === 'dawn') bgDawn(W, H, t, dur); else bgClouds(W, H, t);
-  // readability veil
   const k = ST.bg === 'clouds' ? .5 : (ST.bg.startsWith('clip:') || ST.bg === 'file') ? .45 : .36;
   const vg = ctx.createLinearGradient(0, 0, 0, H); vg.addColorStop(0, 'rgba(0,0,0,'+(k*.4)+')'); vg.addColorStop(.15, 'rgba(0,0,0,'+k+')'); vg.addColorStop(.8, 'rgba(0,0,0,'+k+')'); vg.addColorStop(1, 'rgba(0,0,0,'+(k*1.3)+')'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
-  const fadeIn = Math.min(1, t / .8);
-  // label
-  ctx.globalAlpha = fadeIn; ctx.font = '700 24px Marhey'; const label = it.type; const pw = ctx.measureText(label).width + 44;
+}
+function drawVideoFrame(t, plan){
+  const { W, H, dur, scenes } = plan;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  ctx.direction = 'rtl'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  drawBg(W, H, t, dur);
+  let si = scenes.findIndex(s => t < s.start + s.len); if (si < 0) si = scenes.length - 1;
+  const sc = scenes[si], it = sc.it, lt = t - sc.start, last = si === scenes.length - 1;
+  const fin = Math.min(1, lt / .6), fout = last ? 1 : Math.max(0, Math.min(1, (sc.len - lt) / .5));
+  const A = fin * fout;
+  // counter for several items
+  if (scenes.length > 1) { ctx.globalAlpha = .85; ctx.font = '600 20px Marhey'; ctx.fillStyle = '#F0CF86'; ctx.fillText(AR(si + 1) + ' / ' + AR(scenes.length), W/2, H*.14); }
+  ctx.globalAlpha = A; ctx.font = '700 24px Marhey'; const label = it.type; const pw = ctx.measureText(label).width + 44;
   ctx.fillStyle = 'rgba(255,255,255,.18)'; rr(W/2 - pw/2, H*.2 - 22, pw, 44, 22); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(label, W/2, H*.2 + 1);
   let y0 = H*.2 + 50;
-  if (head) { ctx.font = '700 36px Amiri'; ctx.fillStyle = '#F6DFA4'; wrap(head, '700 36px Amiri', W - 160).slice(0,2).forEach((l, i) => ctx.fillText(l, W/2, y0 + 30 + i*58)); y0 += 40 + 58*Math.min(2, wrap(head,'700 36px Amiri',W-160).length); }
-  // lines reveal
-  const n = f.lines.length; const revealEnd = Math.max(2, (ST._revealDur || dur - 3));
+  if (sc.head) { const hl = wrap(sc.head, '700 36px Amiri', W - 160).slice(0, 2); ctx.font = '700 36px Amiri'; ctx.fillStyle = '#F6DFA4'; hl.forEach((l, i) => ctx.fillText(l, W/2, y0 + 30 + i*58)); y0 += 40 + 58*hl.length; }
+  const f = sc.f, n = f.lines.length; const revealEnd = Math.max(1.6, sc.len - (last ? 2.4 : 1.6));
   const blockH = n * f.lh; const yStart = Math.max(y0, H*.5 - blockH/2);
   ctx.font = f.font; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 12;
   f.lines.forEach((l, i) => {
-    const ts = .9 + (revealEnd - .9) * (i / n); const a = Math.max(0, Math.min(1, (t - ts) / .7));
-    ctx.globalAlpha = a; ctx.fillStyle = it.type === 'آية' ? '#FFF3D0' : '#fff';
+    const ts = .5 + (revealEnd - .5) * (i / n); const a = Math.max(0, Math.min(1, (lt - ts) / .6));
+    ctx.globalAlpha = a * fout; ctx.fillStyle = it.type === 'آية' ? '#FFF3D0' : '#fff';
     ctx.fillText(l, W/2, yStart + f.lh*(i + .5) + (1 - a) * 14);
   });
   ctx.shadowBlur = 0;
-  // source + brand
-  const a2 = Math.max(0, Math.min(1, (t - revealEnd) / .8));
+  const a2 = Math.max(0, Math.min(1, (lt - revealEnd) / .6)) * fout;
   ctx.globalAlpha = a2; ctx.font = '400 22px Amiri'; ctx.fillStyle = '#F0CF86';
   const src = srcLine(it); ctx.fillText(it.type === 'آية' ? src : src.split(/[،.]/)[0], W/2, H*.82);
-  ctx.globalAlpha = fadeIn; ctx.font = '700 36px Ruqaa'; ctx.fillStyle = '#fff'; ctx.fillText('ففروا إلى الله', W/2, H*.9);
+  ctx.globalAlpha = Math.min(1, t / .8); ctx.font = '700 36px Ruqaa'; ctx.fillStyle = '#fff'; ctx.fillText('ففروا إلى الله', W/2, H*.9);
   ctx.font = '400 17px Amiri'; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillText('من كتاب «ففروا إلى الله» — كليب بن أحمد الزهراني', W/2, H*.93);
   ctx.globalAlpha = 1;
-  // maqam color strip
-  ctx.fillStyle = m.c2; ctx.fillRect(0, H - 8, W, 8);
+  ctx.fillStyle = it.m.c2; ctx.fillRect(0, H - 8, W * Math.min(1, t / dur), 8);
 }
-function textDur(){ const w = ST.it.text.split(/\s+/).length; return Math.max(10, Math.min(40, 4 + w * 0.55)); }
 function draw(){
   cancelAnimationFrame(ST.anim);
   if (ST.mode === 'card') { drawCard(); return; }
-  const dur = ST.useVoice && ST.voice ? Math.max(ST.voiceDur + 2, 8) : textDur();
-  ST._revealDur = ST.useVoice && ST.voice ? Math.max(2, ST.voiceDur) : dur - 3;
-  const plan = videoPlan(dur); const t0 = performance.now();
-  const loop = () => { const t = ((performance.now() - t0) / 1000) % (dur + 1); drawVideoFrame(t, dur, plan); ST.anim = requestAnimationFrame(loop); };
+  if (ST.parts) return;
+  const plan = buildPlan(); const t0 = performance.now();
+  const loop = () => { const t = ((performance.now() - t0) / 1000) % (plan.dur + 1); drawVideoFrame(Math.min(t, plan.dur), plan); ST.anim = requestAnimationFrame(loop); };
   loop();
 }
+
+/* ---------- audio graph: voice + echo + water ---------- */
+function impulse(ac, seconds, decay){
+  const rate = ac.sampleRate, len = Math.floor(rate * seconds), buf = ac.createBuffer(2, len, rate);
+  for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay); }
+  return buf;
+}
+const ECHO = { none: null, room: { sec: 1.2, decay: 3, wet: .22, delay: 0 }, hall: { sec: 2.2, decay: 2.6, wet: .34, delay: .12 }, mosque: { sec: 3.6, decay: 2.2, wet: .48, delay: .22 } };
+async function buildAudio(ac, dest, at){
+  const nodes = { srcs: [], water: null };
+  if (ST.water) nodes.water = waterNode(ac, dest, ST.useVoice ? .10 : .22);
+  if (ST.useVoice && ST.voice) {
+    const buf = ST.voiceBuf || await ac.decodeAudioData(await ST.voice.arrayBuffer());
+    const s = ac.createBufferSource(); s.buffer = buf;
+    const dry = ac.createGain(); dry.gain.value = 1.05; s.connect(dry); dry.connect(dest);
+    const e = ECHO[ST.echo];
+    if (e) {
+      const conv = ac.createConvolver(); conv.buffer = impulse(ac, e.sec, e.decay);
+      const wet = ac.createGain(); wet.gain.value = e.wet;
+      s.connect(conv); conv.connect(wet); wet.connect(dest);
+      if (e.delay) { const dl = ac.createDelay(1); dl.delayTime.value = e.delay; const fb = ac.createGain(); fb.gain.value = .28; const dg = ac.createGain(); dg.gain.value = .3; s.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(dg); dg.connect(dest); }
+    }
+    s.start(ac.currentTime + (at || 0)); nodes.srcs.push(s);
+  }
+  return nodes;
+}
+async function playVoiceTest(){
+  stopPreview();
+  const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
+  const saved = ST.water; ST.water = false; await buildAudio(ac, ac.destination, 0); ST.water = saved;
+  ST.preview = { ac, voiceOnly: true }; toast('يُشغَّل صوتك بالصدى المختار');
+  setTimeout(() => { if (ST.preview && ST.preview.ac === ac) stopPreview(); }, (ST.voiceDur + 4) * 1000);
+}
+async function startPreview(){
+  if (ST.useVoice && !ST.voice) { toast('سجّل صوتك أولًا، أو ألغِ خيار «صوتي»'); return; }
+  stopPreview(); cancelAnimationFrame(ST.anim);
+  $('#outVideo').style.display = 'none'; cv.style.display = ''; ST.parts = null;
+  const plan = buildPlan();
+  let ac = null;
+  if (ST.useVoice || ST.water) { ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume(); await buildAudio(ac, ac.destination, .8); }
+  if (MEDIA.el && MEDIA.kind === 'video' && (ST.bg.startsWith('clip:') || ST.bg === 'file')) { try { MEDIA.el.currentTime = 0; MEDIA.el.play(); } catch(e) {} }
+  const t0 = performance.now(); ST.preview = { ac };
+  $('#pvVid').textContent = '■ أوقف المعاينة';
+  const loop = () => { if (!ST.preview) return; const t = (performance.now() - t0) / 1000; drawVideoFrame(Math.min(t, plan.dur), plan); if (t >= plan.dur + .4) { stopPreview(); if ($('#pvVid')) $('#pvVid').textContent = '▶ أعد المعاينة'; return; } ST.anim = requestAnimationFrame(loop); };
+  loop();
+}
+function stopPreview(){ if (!ST.preview) return; try { ST.preview.ac && ST.preview.ac.close(); } catch(e) {} ST.preview = null; cancelAnimationFrame(ST.anim); }
 
 /* ---------- export image ---------- */
 function exportImg(share){
@@ -505,63 +585,93 @@ function waterNode(ac, dest, vol){
   return { stop: (at) => { g.gain.linearRampToValueAtTime(0, at); }, g };
 }
 
-/* ---------- make video ---------- */
+/* ---------- make video (with 30s parts for WhatsApp status) ---------- */
+const SEG = 29.5;
+function pickMime(){ const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']; return types.find(t => MediaRecorder.isTypeSupported(t)) || ''; }
 async function makeVideo(){
   if (ST.busy) return;
   if (!window.MediaRecorder || !cv.captureStream) { toast('متصفحك لا يدعم صنع المقاطع، جرّب كروم أو سفاري الحديث'); return; }
   if (ST.useVoice && !ST.voice) { toast('سجّل صوتك أولًا، أو ألغِ خيار «صوتي»'); return; }
-  ST.busy = true; cancelAnimationFrame(ST.anim);
-  const btn = $('#mkVid'); btn.disabled = true; btn.textContent = 'يُصنع المقطع…';
+  ST.busy = true; ST.parts = null; cancelAnimationFrame(ST.anim);
+  $('#outVideo').style.display = 'none'; cv.style.display = ''; $('#parts').innerHTML = '';
+  const btn = $('#mkVid'); btn.disabled = true; btn.textContent = 'يُصنع المقطع…'; $('#pvVid').disabled = true;
   $('#prog').style.display = 'block'; const bar = $('#prog div');
-  const dur = ST.useVoice ? Math.max(ST.voiceDur + 2, 8) : textDur();
-  ST._revealDur = ST.useVoice ? Math.max(2, ST.voiceDur) : dur - 3;
-  const plan = videoPlan(dur);
+  const plan = buildPlan(), dur = plan.dur;
+  const split = ST.split && dur > 30; const nParts = split ? Math.ceil(dur / SEG) : 1;
   if (MEDIA.el && MEDIA.kind === 'video' && (ST.bg.startsWith('clip:') || ST.bg === 'file')) { try { MEDIA.el.currentTime = 0; await MEDIA.el.play(); } catch(e) {} }
-  drawVideoFrame(0, dur, plan);
+  drawVideoFrame(0, plan);
   const vStream = cv.captureStream(30);
-  let ac = null, tracks = [...vStream.getVideoTracks()], water = null;
+  let ac = null, tracks = [...vStream.getVideoTracks()], nodes = null;
   if (ST.useVoice || ST.water) {
     ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
     const dest = ac.createMediaStreamDestination();
-    if (ST.water) water = waterNode(ac, dest, ST.useVoice ? .10 : .22);
-    if (ST.useVoice) {
-      let buf = ST.voiceBuf; if (!buf) buf = await ac.decodeAudioData(await ST.voice.arrayBuffer());
-      const s = ac.createBufferSource(); s.buffer = buf; const vg = ac.createGain(); vg.gain.value = 1.1; s.connect(vg); vg.connect(dest); s.start(ac.currentTime + .8);
-    }
+    nodes = await buildAudio(ac, dest, .8);
     tracks = tracks.concat(dest.stream.getAudioTracks());
   }
-  const stream = new MediaStream(tracks);
-  const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
-  const mime = types.find(t => MediaRecorder.isTypeSupported(t)) || '';
-  const mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 5e6 } : { videoBitsPerSecond: 5e6 });
-  const chunks = []; mr.ondataavailable = e => e.data.size && chunks.push(e.data);
-  const done = new Promise(r => mr.onstop = r);
-  mr.start(250);
+  const stream = new MediaStream(tracks), mime = pickMime();
+  const parts = [];
+  const newRec = () => { const mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 5e6 } : { videoBitsPerSecond: 5e6 }); const chunks = []; mr.ondataavailable = e => e.data.size && chunks.push(e.data); const done = new Promise(r => mr.onstop = () => r(new Blob(chunks, { type: (mr.mimeType || mime || 'video/webm').split(';')[0] }))); mr.start(250); return { mr, done }; };
+  let cur = newRec(), segIdx = 0;
   const t0 = performance.now();
   await new Promise(res => {
     const step = () => {
       const t = (performance.now() - t0) / 1000;
-      drawVideoFrame(Math.min(t, dur), dur, plan);
+      drawVideoFrame(Math.min(t, dur), plan);
       bar.style.width = Math.min(100, t / dur * 100) + '%';
-      if (water && t > dur - 1.3 && !water._s) { water._s = 1; water.stop(ac.currentTime + 1.2); }
-      if (t >= dur) return res();
+      if (split && t >= (segIdx + 1) * SEG && t < dur - .5) { cur.mr.stop(); parts.push(cur.done); segIdx++; cur = newRec(); }
+      if (nodes && nodes.water && t > dur - 1.3 && !nodes._s) { nodes._s = 1; nodes.water.stop(ac.currentTime + 1.2); }
+      if (t >= dur + .3) return res();
       requestAnimationFrame(step);
     };
     step();
   });
-  mr.stop(); await done; if (ac) ac.close();
-  const outType = (mr.mimeType || mime || 'video/webm').split(';')[0];
-  const blob = new Blob(chunks, { type: outType });
-  const ext = outType.includes('mp4') ? 'mp4' : 'webm';
-  const vid = $('#outVideo'); vid.src = URL.createObjectURL(blob); vid.style.display = ''; cv.style.display = 'none'; vid.play().catch(() => {});
-  ST.busy = false; btn.disabled = false; btn.textContent = 'اصنع مقطعًا آخر';
-  $('#vnote').innerHTML = `<div class="two"><button class="big" id="shareVid">مشاركة المقطع</button><button class="big g" id="saveVid">حفظ المقطع</button></div>` + (ext === 'webm' ? '<div class="note">صيغة المقطع webm؛ يعمل في واتساب على أندرويد، وقد تحتاج تحويله على بعض الأجهزة.</div>' : '');
-  const name = 'ففروا-إلى-الله-' + Date.now() + '.' + ext;
-  $('#shareVid').onclick = async () => { const file = new File([blob], name, { type: outType }); if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], text: 'من كتاب «ففروا إلى الله»' }); } catch(e) {} } else download(blob, name); };
-  $('#saveVid').onclick = () => download(blob, name);
+  cur.mr.stop(); parts.push(cur.done);
+  const blobs = await Promise.all(parts); if (ac) ac.close();
+  ST.parts = blobs.map((b, i) => ({ blob: b, url: URL.createObjectURL(b), ext: b.type.includes('mp4') ? 'mp4' : 'webm', name: 'ففروا-إلى-الله-' + Date.now() + (blobs.length > 1 ? '-جزء' + (i + 1) : '') + '.' + (b.type.includes('mp4') ? 'mp4' : 'webm') }));
+  ST.busy = false; btn.disabled = false; btn.textContent = 'اصنع من جديد'; $('#pvVid').disabled = false;
+  showParts(0); $('#panel').scrollTop = 0;
+}
+function showParts(sel){
+  const P = ST.parts; if (!P) return;
+  const vid = $('#outVideo'); vid.src = P[sel || 0].url; vid.style.display = ''; cv.style.display = 'none'; vid.play().catch(() => {});
+  $('#parts').innerHTML = `<div class="pbox">
+    <div class="qh">${P.length > 1 ? (P.length === 2 ? 'جاهز في جزأين' : 'جاهز في ' + AR(P.length) + ' أجزاء') + '، كلٌّ منها ٣٠ ثانية أو أقل — شاهد كل جزء قبل نشره' : 'المقطع جاهز — شاهده قبل نشره'}</div>
+    ${P.map((p, i) => `<div class="pi"><button class="ch" data-pv="${i}">▶ ${P.length > 1 ? 'الجزء ' + AR(i + 1) : 'شاهد'}</button><button class="ch" data-psh="${i}">مشاركة</button><button class="ch" data-psv="${i}">حفظ</button></div>`).join('')}
+    ${P.length > 1 ? `<div class="two"><button class="big" id="shAll">مشاركة الأجزاء كلها</button><button class="big g" id="svAll">حفظ الأجزاء كلها</button></div>` : `<div class="two"><button class="big" id="shAll">مشاركة المقطع</button><button class="big g" id="svAll">حفظ المقطع</button></div>`}
+    <button class="ch" id="backEdit" style="margin-top:8px">↺ ارجع للتعديل</button>
+    ${P[0].ext === 'webm' ? '<div class="note">صيغة المقطع webm؛ يعمل في واتساب على أندرويد، وقد تحتاج تحويله على بعض الأجهزة.</div>' : ''}
+    <div class="note">لوضعه في حالة واتساب: اضغط «مشاركة» ثم اختر واتساب ثم «حالتي». انشر الأجزاء بالترتيب: ١ ثم ٢…</div></div>`;
+  const file = p => new File([p.blob], p.name, { type: p.blob.type });
+  const share = async list => { const files = list.map(file); if (navigator.canShare && navigator.canShare({ files })) { try { await navigator.share({ files, text: 'من كتاب «ففروا إلى الله»' }); } catch(e) {} } else list.forEach((p, i) => setTimeout(() => download(p.blob, p.name), i * 700)); };
+  $('#parts').querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { vid.src = P[+b.dataset.pv].url; vid.play().catch(() => {}); });
+  $('#parts').querySelectorAll('[data-psh]').forEach(b => b.onclick = () => share([P[+b.dataset.psh]]));
+  $('#parts').querySelectorAll('[data-psv]').forEach(b => b.onclick = () => download(P[+b.dataset.psv].blob, P[+b.dataset.psv].name));
+  $('#shAll').onclick = () => share(P);
+  $('#svAll').onclick = () => P.forEach((p, i) => setTimeout(() => download(p.blob, p.name), i * 700));
+  $('#backEdit').onclick = () => { ST.parts = null; vid.pause(); vid.style.display = 'none'; cv.style.display = ''; panel(); draw(); };
+}
+
+/* ---------- basket: several items in one video ---------- */
+let BASKET = [];
+try { BASKET = JSON.parse(sessionStorage.getItem('fafirru-basket') || '[]'); } catch(e) {}
+function saveBasket(){ try { sessionStorage.setItem('fafirru-basket', JSON.stringify(BASKET)); } catch(e) {} renderBasket(); }
+function syncBasket(){ if (ST.queue.length > 1 || BASKET.length) { BASKET = ST.queue.map(x => x.id); saveBasket(); } }
+function addToBasket(id){
+  if (BASKET.includes(id)) { BASKET = BASKET.filter(x => x !== id); toast('أُزيلت من المقطع'); }
+  else { BASKET.push(id); toast('أُضيفت إلى المقطع (' + AR(BASKET.length) + ')'); }
+  saveBasket(); document.querySelectorAll(`[data-add="${id}"]`).forEach(b => b.classList.toggle('on', BASKET.includes(id)));
+}
+function renderBasket(){
+  let bar = $('#basket');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'basket'; document.body.appendChild(bar); }
+  if (!BASKET.length) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  bar.innerHTML = `<span>🎬 ${AR(BASKET.length)} ${BASKET.length > 2 && BASKET.length < 11 ? 'فوائد' : 'فائدة'} للمقطع</span><button id="bkOpen">اصنع المقطع</button><button id="bkClr" class="o">إفراغ</button>`;
+  $('#bkOpen').onclick = () => { const q = BASKET.map(byId).filter(Boolean); if (q.length) openStudio(q[0], 'video', q); };
+  $('#bkClr').onclick = () => { BASKET = []; saveBasket(); document.querySelectorAll('[data-add].on').forEach(b => b.classList.remove('on')); };
 }
 
 /* ---------- PWA ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-route();
+route(); renderBasket();
 })();
