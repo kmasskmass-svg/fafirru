@@ -202,10 +202,9 @@ function panel(){
         <button class="ch ${ST.water?'on':''}" id="tWater">💧 خرير ماء</button>
         <button class="ch ${!ST.useVoice&&!ST.water?'on':''}" id="tNone">بلا صوت</button></div>
       <div id="recBox" style="display:${ST.useVoice?'block':'none'}">
-        <div class="rec" id="rec"><span class="dot"></span><span id="recT">${ST.voice ? 'تسجيلك جاهز: ' + AR(ST.voiceDur.toFixed(0)) + ' ث' : (q.length > 1 ? 'اقرأ الفوائد كلها بالترتيب' : 'اقرأ الفائدة بصوتك')}</span>
-          <button id="recBtn" style="margin-right:auto;background:#e53935;color:#fff">${ST.voice ? 'أعد التسجيل' : 'ابدأ التسجيل'}</button></div>
+        <div class="qh">اضغط على أي مقطع لتقرأه وتسجّله وحده</div>
+        <div class="tiles">${q.map((it, i) => { const v = VOICES[it.id]; return `<button class="tile ${v?'done':''}" data-recfor="${i}"><b>المقطع ${AR(i+1)}</b><small>${v ? '✓ مسجّل · ' + AR(v.dur.toFixed(0)) + ' ث' : '🎙 لم يُسجّل'}</small></button>`; }).join('')}</div>
         ${chips('الصدى', 'echo', [['none','بلا صدى'],['room','خفيف'],['hall','متوسط'],['mosque','واسع كالمسجد']])}
-        ${ST.voice ? '<button class="ch" id="recPlay" style="margin:2px 0 6px">🔊 جرّب صوتك بالصدى</button>' : ''}
       </div>
       ${tot > 30 ? `<div class="row"><label>الحالة</label><button class="ch ${ST.split?'on':''}" id="tSplit">✂ قسّمه أجزاءً كلٌّ منها ٣٠ ثانية (${Math.ceil(tot / 29.5) === 2 ? 'جزآن' : AR(Math.ceil(tot / 29.5)) + ' أجزاء'})</button></div>` : ''}
       <div class="two"><button class="big g" id="pvVid">${ST.preview ? '■ أوقف المعاينة' : '▶ معاينة قبل الاعتماد'}</button><button class="big" id="mkVid">اعتمد واصنع المقطع</button></div>
@@ -215,8 +214,7 @@ function panel(){
     $('#tWater').onclick = () => { ST.water = !ST.water; stopPreview(); panel(); };
     $('#tNone').onclick = () => { ST.useVoice = false; ST.water = false; stopPreview(); panel(); };
     if ($('#tSplit')) $('#tSplit').onclick = () => { ST.split = !ST.split; panel(); };
-    if ($('#recBtn')) $('#recBtn').onclick = () => { stopPreview(); toggleRecVoice(); };
-    if ($('#recPlay')) $('#recPlay').onclick = playVoiceTest;
+    p.querySelectorAll('[data-recfor]').forEach(b => b.onclick = () => { stopPreview(); openRec(+b.dataset.recfor); });
     $('#mkVid').onclick = () => { stopPreview(); makeVideo(); };
     $('#pvVid').onclick = () => { if (ST.preview) { stopPreview(); panel(); draw(); } else startPreview(); };
     $('#pickBg').onclick = () => $('#bgFile').click();
@@ -419,17 +417,15 @@ const W_V = 720, H_V = 1280;
 function sceneText(it){ return it.text; }
 function wordsOf(it){ return (it.text + ' ' + (it.head || '')).split(/\s+/).length; }
 function itemDur(it){ return Math.max(7, Math.min(32, 3.5 + wordsOf(it) * 0.5)); }
-function totalDur(){
-  if (ST.useVoice && ST.voice) return Math.max(ST.voiceDur + 2.2, 6);
-  return ST.queue.reduce((s, it) => s + itemDur(it), 0);
-}
+const VOICES = {};
+const hasVoice = () => ST.useVoice && ST.queue.some(it => VOICES[it.id]);
+function sceneLens(){ const q = ST.queue; return q.map((it, i) => (ST.useVoice && VOICES[it.id]) ? VOICES[it.id].dur + (i === q.length - 1 ? 2.6 : 1.6) : itemDur(it)); }
+function totalDur(){ return sceneLens().reduce((s, x) => s + x, 0); }
 function buildPlan(){
   ctx.direction = 'rtl';
   const dur = totalDur(); const q = ST.queue;
   // scene lengths: by text, or proportional to words when there is a voice
-  let lens;
-  if (ST.useVoice && ST.voice) { const w = q.map(wordsOf), sw = w.reduce((a, b) => a + b, 0); lens = w.map(x => dur * x / sw); }
-  else lens = q.map(itemDur);
+  const lens = sceneLens();
   let t = 0;
   const scenes = q.map((it, i) => {
     const head = it.head && it.type !== 'حديث' ? it.head : '';
@@ -491,38 +487,44 @@ function impulse(ac, seconds, decay){
   return buf;
 }
 const ECHO = { none: null, room: { sec: 1.2, decay: 3, wet: .22, delay: 0 }, hall: { sec: 2.2, decay: 2.6, wet: .34, delay: .12 }, mosque: { sec: 3.6, decay: 2.2, wet: .48, delay: .22 } };
-async function buildAudio(ac, dest, at){
+function echoBus(ac, dest){
+  const bus = ac.createGain(); const dry = ac.createGain(); dry.gain.value = 1.05; bus.connect(dry); dry.connect(dest);
+  const e = ECHO[ST.echo];
+  if (e) {
+    const conv = ac.createConvolver(); conv.buffer = impulse(ac, e.sec, e.decay);
+    const wet = ac.createGain(); wet.gain.value = e.wet; bus.connect(conv); conv.connect(wet); wet.connect(dest);
+    if (e.delay) { const dl = ac.createDelay(1); dl.delayTime.value = e.delay; const fb = ac.createGain(); fb.gain.value = .28; const dg = ac.createGain(); dg.gain.value = .3; bus.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(dg); dg.connect(dest); }
+  }
+  return bus;
+}
+async function voiceBuf(ac, v){ return v.buf || (v.buf = await ac.decodeAudioData(await v.blob.arrayBuffer())); }
+async function buildAudio(ac, dest, at, plan){
   const nodes = { srcs: [], water: null };
-  if (ST.water) nodes.water = waterNode(ac, dest, ST.useVoice ? .10 : .22);
-  if (ST.useVoice && ST.voice) {
-    const buf = ST.voiceBuf || await ac.decodeAudioData(await ST.voice.arrayBuffer());
-    const s = ac.createBufferSource(); s.buffer = buf;
-    const dry = ac.createGain(); dry.gain.value = 1.05; s.connect(dry); dry.connect(dest);
-    const e = ECHO[ST.echo];
-    if (e) {
-      const conv = ac.createConvolver(); conv.buffer = impulse(ac, e.sec, e.decay);
-      const wet = ac.createGain(); wet.gain.value = e.wet;
-      s.connect(conv); conv.connect(wet); wet.connect(dest);
-      if (e.delay) { const dl = ac.createDelay(1); dl.delayTime.value = e.delay; const fb = ac.createGain(); fb.gain.value = .28; const dg = ac.createGain(); dg.gain.value = .3; s.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(dg); dg.connect(dest); }
+  if (ST.water) nodes.water = waterNode(ac, dest, hasVoice() ? .10 : .22);
+  if (hasVoice()) {
+    const bus = echoBus(ac, dest);
+    for (const sc of plan.scenes) {
+      const v = VOICES[sc.it.id]; if (!v) continue;
+      const s = ac.createBufferSource(); s.buffer = await voiceBuf(ac, v); s.connect(bus);
+      s.start(ac.currentTime + (at || 0) + sc.start + .45); nodes.srcs.push(s);
     }
-    s.start(ac.currentTime + (at || 0)); nodes.srcs.push(s);
   }
   return nodes;
 }
-async function playVoiceTest(){
-  stopPreview();
+async function playOne(id){
+  stopPreview(); const v = VOICES[id]; if (!v) return;
   const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
-  const saved = ST.water; ST.water = false; await buildAudio(ac, ac.destination, 0); ST.water = saved;
-  ST.preview = { ac, voiceOnly: true }; toast('يُشغَّل صوتك بالصدى المختار');
-  setTimeout(() => { if (ST.preview && ST.preview.ac === ac) stopPreview(); }, (ST.voiceDur + 4) * 1000);
+  const s = ac.createBufferSource(); s.buffer = await voiceBuf(ac, v); s.connect(echoBus(ac, ac.destination)); s.start();
+  ST.preview = { ac, voiceOnly: true };
+  setTimeout(() => { if (ST.preview && ST.preview.ac === ac) stopPreview(); }, (v.dur + 4) * 1000);
 }
 async function startPreview(){
-  if (ST.useVoice && !ST.voice) { toast('سجّل صوتك أولًا، أو ألغِ خيار «صوتي»'); return; }
+  if (ST.useVoice && !hasVoice()) { toast('سجّل مقطعًا واحدًا على الأقل، أو ألغِ خيار «صوتي»'); return; }
   stopPreview(); cancelAnimationFrame(ST.anim);
   $('#outVideo').style.display = 'none'; cv.style.display = ''; ST.parts = null;
   const plan = buildPlan();
   let ac = null;
-  if (ST.useVoice || ST.water) { ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume(); await buildAudio(ac, ac.destination, .8); }
+  if (ST.useVoice || ST.water) { ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume(); await buildAudio(ac, ac.destination, 0, plan); }
   if (MEDIA.el && MEDIA.kind === 'video' && (ST.bg.startsWith('clip:') || ST.bg === 'file')) { try { MEDIA.el.currentTime = 0; MEDIA.el.play(); } catch(e) {} }
   const t0 = performance.now(); ST.preview = { ac };
   $('#pvVid').textContent = '■ أوقف المعاينة';
@@ -544,9 +546,32 @@ function exportImg(share){
 }
 function download(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); toast('حُفظ الملف'); }
 
-/* ---------- voice recording ---------- */
-let recMR = null, recStream = null, recT0 = 0, recTimer = 0;
-async function toggleRecVoice(){
+/* ---------- voice recording: one recording per item ---------- */
+let recMR = null, recStream = null, recT0 = 0, recTimer = 0, recIdx = 0;
+function openRec(i){
+  recIdx = i; const q = ST.queue, it = q[i], v = VOICES[it.id];
+  let m = $('#recModal'); if (!m) { m = document.createElement('div'); m.id = 'recModal'; $('#studio').appendChild(m); }
+  const rec = recMR && recMR.state === 'recording';
+  m.innerHTML = `<div class="rm-card">
+    <div class="rm-top"><b>المقطع ${AR(i+1)} من ${AR(q.length)}</b><span class="ty">${it.type}</span><button class="x" id="rmClose">✕</button></div>
+    <div class="rm-text">${it.head && it.type !== 'حديث' ? `<div class="hd">${esc(it.head)}</div>` : ''}${esc(it.text)}</div>
+    <div class="rm-st" id="rmSt">${rec ? '' : v ? '✓ مسجّل · ' + AR(v.dur.toFixed(1)) + ' ث' : 'اقرأ النص بتأنٍّ، ويمكنك تمرير النص إن طال'}</div>
+    <div class="rm-btns">
+      <button class="rb rec ${rec?'on':''}" id="rmRec">${rec ? '■ إيقاف' : (v ? '● أعد التسجيل' : '● تسجيل')}</button>
+      <button class="rb" id="rmPlay" ${v && !rec ? '' : 'disabled'}>▶ معاينة</button>
+      <button class="rb" id="rmDel" ${v && !rec ? '' : 'disabled'}>🗑 حذف</button>
+    </div>
+    <div class="rm-nav"><button class="rb n" id="rmPrev" ${i > 0 && !rec ? '' : 'disabled'}>→ السابق</button><button class="rb n" id="rmNext" ${i < q.length - 1 && !rec ? '' : 'disabled'}>التالي ←</button></div>
+  </div>`;
+  m.style.display = 'flex';
+  $('#rmClose').onclick = () => { if (recMR && recMR.state === 'recording') return toast('أوقف التسجيل أولًا'); stopPreview(); m.style.display = 'none'; panel(); draw(); };
+  $('#rmRec').onclick = () => { stopPreview(); toggleRec(it.id); };
+  $('#rmPlay').onclick = () => playOne(it.id);
+  $('#rmDel').onclick = () => { stopPreview(); delete VOICES[it.id]; openRec(i); };
+  $('#rmPrev').onclick = () => { stopPreview(); openRec(i - 1); };
+  $('#rmNext').onclick = () => { stopPreview(); openRec(i + 1); };
+}
+async function toggleRec(id){
   if (recMR && recMR.state === 'recording') { recMR.stop(); return; }
   try { recStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
   catch(e) { toast('لم يُسمح باستعمال الميكروفون'); return; }
@@ -555,16 +580,15 @@ async function toggleRecVoice(){
   recMR.ondataavailable = e => e.data.size && chunks.push(e.data);
   recMR.onstop = async () => {
     clearInterval(recTimer); recStream.getTracks().forEach(t => t.stop());
-    ST.voice = new Blob(chunks, { type: recMR.mimeType || 'audio/webm' });
-    try { const ac = new (window.AudioContext || window.webkitAudioContext)(); const buf = await ac.decodeAudioData(await ST.voice.arrayBuffer()); ST.voiceDur = buf.duration; ST.voiceBuf = buf; ac.close(); }
-    catch(e) { ST.voiceDur = (performance.now() - recT0) / 1000; }
-    panel(); draw();
+    const blob = new Blob(chunks, { type: recMR.mimeType || 'audio/webm' });
+    const v = { blob, dur: (performance.now() - recT0) / 1000 };
+    try { const ac = new (window.AudioContext || window.webkitAudioContext)(); v.buf = await ac.decodeAudioData(await blob.arrayBuffer()); v.dur = v.buf.duration; ac.close(); } catch(e) {}
+    VOICES[id] = v; openRec(recIdx);
   };
-  recMR.start(); recT0 = performance.now();
-  $('#rec').classList.add('on'); $('#recBtn').textContent = 'إيقاف'; 
-  recTimer = setInterval(() => { const s = (performance.now() - recT0) / 1000; $('#recT').textContent = 'يسجّل.. ' + AR(s.toFixed(0)) + ' ث'; if (s > 60) recMR.stop(); }, 250);
+  recMR.start(); recT0 = performance.now(); openRec(recIdx);
+  recTimer = setInterval(() => { const s = (performance.now() - recT0) / 1000; const el = $('#rmSt'); if (el) el.innerHTML = '<span class="dotr"></span> يسجّل.. ' + AR(s.toFixed(0)) + ' ث'; if (s > 120) recMR.stop(); }, 250);
 }
-function stopRecVoice(){ if (recMR && recMR.state === 'recording') recMR.stop(); }
+function stopRecVoice(){ if (recMR && recMR.state === 'recording') recMR.stop(); const m = $('#recModal'); if (m) m.style.display = 'none'; }
 
 /* ---------- water sound (generated) ---------- */
 function waterNode(ac, dest, vol){
@@ -591,7 +615,7 @@ function pickMime(){ const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2','vi
 async function makeVideo(){
   if (ST.busy) return;
   if (!window.MediaRecorder || !cv.captureStream) { toast('متصفحك لا يدعم صنع المقاطع، جرّب كروم أو سفاري الحديث'); return; }
-  if (ST.useVoice && !ST.voice) { toast('سجّل صوتك أولًا، أو ألغِ خيار «صوتي»'); return; }
+  if (ST.useVoice && !hasVoice()) { toast('سجّل مقطعًا واحدًا على الأقل، أو ألغِ خيار «صوتي»'); return; }
   ST.busy = true; ST.parts = null; cancelAnimationFrame(ST.anim);
   $('#outVideo').style.display = 'none'; cv.style.display = ''; $('#parts').innerHTML = '';
   const btn = $('#mkVid'); btn.disabled = true; btn.textContent = 'يُصنع المقطع…'; $('#pvVid').disabled = true;
@@ -605,7 +629,7 @@ async function makeVideo(){
   if (ST.useVoice || ST.water) {
     ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
     const dest = ac.createMediaStreamDestination();
-    nodes = await buildAudio(ac, dest, .8);
+    nodes = await buildAudio(ac, dest, 0, plan);
     tracks = tracks.concat(dest.stream.getAudioTracks());
   }
   const stream = new MediaStream(tracks), mime = pickMime();

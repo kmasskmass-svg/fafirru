@@ -121,6 +121,24 @@ nav.bot a.on{color:#0B5D3B;font-weight:700}
 #basket span{flex:1}
 #basket button{border:0;border-radius:14px;padding:4px 12px;font-weight:700;background:#F0CF86;color:#2b2418;font-size:13px}
 #basket button.o{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6)}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 6px}
+.tile{border:1.5px solid #4a4036;background:#1a1612;color:#eee;border-radius:12px;padding:6px 4px;display:flex;flex-direction:column;align-items:center;line-height:1.5}
+.tile b{font-size:14px}.tile small{font-family:Amiri;font-size:12px;color:#b9ad95}
+.tile.done{border-color:#7fbf8f;background:#16261c}.tile.done small{color:#9fdcae}
+#recModal{position:absolute;inset:0;background:rgba(10,8,6,.72);display:none;align-items:flex-end;justify-content:center;z-index:30}
+.rm-card{background:#26201a;width:100%;max-width:640px;border-radius:22px 22px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.5)}
+.rm-top{display:flex;align-items:center;gap:8px;font-family:Marhey}
+.rm-top b{color:#F0CF86;font-size:16px}.rm-top .ty{font-size:12px;background:#3a322a;border-radius:10px;padding:0 10px;color:#ddd}
+.rm-top .x{margin-right:auto;background:#3a322a;border:0;color:#fff;border-radius:50%;width:30px;height:30px}
+.rm-text{max-height:38vh;overflow-y:auto;background:#FBF6EA;color:#2B2418;border-radius:14px;padding:12px 16px;margin:10px 0 8px;font-size:22px;line-height:2;font-weight:700;-webkit-overflow-scrolling:touch}
+.rm-text .hd{color:#0B5D3B;font-size:20px}
+.rm-st{font-family:Marhey;font-size:14px;color:#cbbfa6;min-height:22px;text-align:center}
+.dotr{display:inline-block;width:10px;height:10px;border-radius:50%;background:#e53935;animation:bl 1s infinite;vertical-align:middle}
+.rm-btns,.rm-nav{display:flex;gap:8px;margin-top:8px}
+.rb{flex:1;border:0;border-radius:24px;padding:10px 6px;font-size:15px;font-weight:700;background:#3a322a;color:#fff}
+.rb:disabled{opacity:.35}
+.rb.rec{background:#c62828}.rb.rec.on{background:#fff;color:#c62828}
+.rb.n{background:transparent;border:1.5px solid #4a4036;font-size:14px;padding:6px}
 .foot{text-align:center;color:#8a7a5a;font-size:14px;padding:26px 0 10px}
 .foot a{color:#7B1E1E;font-weight:700}
 </style>
