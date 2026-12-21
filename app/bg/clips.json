@@ -1,0 +1,11 @@
+[
+ {"id":"mountains","name":"جبال خضراء وسحاب","src":"bg/mountains.mp4"},
+ {"id":"clouds","name":"فوق السحاب","src":"bg/clouds.mp4"},
+ {"id":"meadow","name":"مرجٌ وشجرة","src":"bg/meadow.mp4"},
+ {"id":"sunset","name":"غروب على البحر","src":"bg/sunset.mp4"},
+ {"id":"river","name":"نهر وجبال","src":"bg/river.mp4"},
+ {"id":"stream","name":"جدول في غابة","src":"bg/stream.mp4"},
+ {"id":"night","name":"ليل ونجوم","src":"bg/night.mp4"},
+ {"id":"moon","name":"قمر ونجوم","src":"bg/moon.mp4"},
+ {"id":"dawn","name":"من الليل إلى الفجر","src":"bg/dawn.mp4"}
+]
